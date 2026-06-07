@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { setNotes } from "@/lib/cars";
+import { putNotes } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -14,10 +14,10 @@ export async function POST(
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid notes" }, { status: 400 });
   }
-
-  const car = await setNotes(params.finnId, parsed.data.notes);
-  if (!car) {
-    return NextResponse.json({ error: "Car not found" }, { status: 404 });
+  try {
+    await putNotes(params.finnId, parsed.data.notes);
+    return NextResponse.json({ finnId: params.finnId, notes: parsed.data.notes });
+  } catch (err) {
+    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
   }
-  return NextResponse.json({ finnId: car.finnId, notes: car.notes });
 }

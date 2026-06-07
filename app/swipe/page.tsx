@@ -1,11 +1,8 @@
 import { getAllCars } from "@/lib/cars";
 import SwipeDeck from "@/components/SwipeDeck";
 
-// Always read the latest cars.json (verdicts change as you swipe).
-export const dynamic = "force-dynamic";
-
-export default async function SwipePage() {
-  const cars = await getAllCars();
+export default function SwipePage() {
+  const cars = getAllCars();
 
   if (cars.length === 0) {
     return (

@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useTransition } from "react";
 import type { Verdict } from "@/lib/types";
 import { VERDICT_LABELS, VERDICT_COLORS } from "@/lib/verdicts";
+import { useVerdict, setVerdict } from "@/lib/store";
 
 const OPTIONS: { verdict: Verdict; icon: string }[] = [
   { verdict: "rejected", icon: "✕" },
@@ -17,19 +17,11 @@ export default function VerdictButtons({
   finnId: string;
   initial: Verdict;
 }) {
-  const [verdict, setVerdict] = useState<Verdict>(initial);
-  const [, startTransition] = useTransition();
+  const verdict = useVerdict(finnId, initial);
 
   const choose = (v: Verdict) => {
-    const next = verdict === v ? "unseen" : v; // tapping the active one clears it
-    setVerdict(next);
-    startTransition(async () => {
-      await fetch(`/api/cars/${finnId}/verdict`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ verdict: next }),
-      }).catch(() => {});
-    });
+    // tapping the active one clears it back to "unseen"
+    setVerdict(finnId, verdict === v ? "unseen" : v);
   };
 
   return (

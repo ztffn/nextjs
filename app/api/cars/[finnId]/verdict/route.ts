@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { setVerdict } from "@/lib/cars";
+import { putVerdict } from "@/lib/db";
 import { VERDICTS } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -15,10 +15,10 @@ export async function POST(
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid verdict" }, { status: 400 });
   }
-
-  const car = await setVerdict(params.finnId, parsed.data.verdict);
-  if (!car) {
-    return NextResponse.json({ error: "Car not found" }, { status: 404 });
+  try {
+    await putVerdict(params.finnId, parsed.data.verdict);
+    return NextResponse.json({ finnId: params.finnId, verdict: parsed.data.verdict });
+  } catch (err) {
+    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
   }
-  return NextResponse.json({ finnId: car.finnId, verdict: car.verdict });
 }

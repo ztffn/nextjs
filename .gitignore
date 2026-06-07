@@ -32,3 +32,9 @@ yarn-error.log*
 
 # vercel
 .vercel
+
+# netlify
+.netlify
+
+# local dev persistence (file fallback when no Redis env is configured)
+/data/state.json

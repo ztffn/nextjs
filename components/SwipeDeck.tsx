@@ -1,42 +1,34 @@
 "use client";
 
 /**
- * Tinder-style swipe deck.
+ * Tinder-style swipe deck, built on Framer Motion.
  *
- * The drag physics (translate + rotate while dragging, ~100px fling threshold,
- * programmatic button swipes) are adapted from almond-bongbong/react-swipe-deck
- * (MIT). It's a Vite demo rather than a publishable package, so the mechanic is
- * re-implemented here as a Next.js client component and extended with an
- * up-swipe (Maybe), an undo, tap-to-open-detail, and verdict persistence.
+ * The top card is a draggable motion.div whose x/y motion values drive its
+ * rotation and the LIKE / NOPE / MAYBE overlay opacities. A decision is made on
+ * drag end from offset + velocity (right = like, left = reject, up = maybe), or
+ * via the action buttons / arrow keys, which animate the motion values off the
+ * screen before committing. Supports undo and tap-to-open-detail.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { animate, motion, useMotionValue, useTransform, type PanInfo } from "framer-motion";
 import type { Car, Verdict } from "@/lib/types";
+import { getVerdict, setVerdict } from "@/lib/store";
 import CarSwipeCard from "./CarSwipeCard";
 
 type Direction = "like" | "reject" | "maybe";
 
-const SWIPE_X = 110; // px to trigger a horizontal decision
-const SWIPE_UP = 110; // px to trigger an up (maybe) decision
-const TAP_SLOP = 8; // px of movement still considered a tap
-const FLING_MS = 320;
+const SWIPE_X = 110; // px offset to trigger a horizontal decision
+const SWIPE_UP = 110; // px offset to trigger an up (maybe) decision
+const VELOCITY = 800; // px/s flick that also triggers a decision
+const FLING = { duration: 0.32, ease: "easeOut" } as const;
 
 const DIR_VERDICT: Record<Direction, Verdict> = {
   like: "liked",
   reject: "rejected",
   maybe: "maybe",
 };
-
-function persistVerdict(finnId: string, verdict: Verdict) {
-  fetch(`/api/cars/${finnId}/verdict`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ verdict }),
-  }).catch(() => {
-    /* optimistic — ignore network errors for this local app */
-  });
-}
 
 interface HistoryEntry {
   index: number;
@@ -47,61 +39,57 @@ export default function SwipeDeck({ cars }: { cars: Car[] }) {
   const router = useRouter();
   const [index, setIndex] = useState(0);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
-  const [drag, setDrag] = useState({ dx: 0, dy: 0 });
 
-  const topRef = useRef<HTMLDivElement>(null);
-  const start = useRef({ x: 0, y: 0 });
-  const dragging = useRef(false);
-  const moved = useRef(false);
+  const x = useMotionValue(0);
+  const y = useMotionValue(0);
+  const rotate = useTransform(x, [-240, 240], [-18, 18]);
+  const likeOpacity = useTransform(x, [20, SWIPE_X], [0, 1]);
+  const rejectOpacity = useTransform(x, [-SWIPE_X, -20], [1, 0]);
+  const maybeOpacity = useTransform(y, [-SWIPE_UP, -20], [1, 0]);
+
   const animating = useRef(false);
 
   const top = cars[index];
   const done = index >= cars.length;
 
-  const resetTopTransform = useCallback(() => {
-    const el = topRef.current;
-    if (el) {
-      el.style.transition = "";
-      el.style.transform = "";
-    }
-    setDrag({ dx: 0, dy: 0 });
-  }, []);
+  // Reset the motion values whenever a new card reaches the top.
+  useEffect(() => {
+    x.set(0);
+    y.set(0);
+  }, [index, x, y]);
 
   const commit = useCallback(
     (dir: Direction) => {
       const car = cars[index];
       if (!car) return;
-      setHistory((h) => [...h, { index, prevVerdict: car.verdict }]);
-      persistVerdict(car.finnId, DIR_VERDICT[dir]);
+      setHistory((h) => [...h, { index, prevVerdict: getVerdict(car.finnId, car.verdict) }]);
+      setVerdict(car.finnId, DIR_VERDICT[dir]);
       setIndex((i) => i + 1);
-      // The flung card unmounts on index change; clear ref styles for the next.
-      requestAnimationFrame(resetTopTransform);
       animating.current = false;
     },
-    [cars, index, resetTopTransform]
+    [cars, index]
   );
 
   const fling = useCallback(
     (dir: Direction) => {
       if (animating.current || !cars[index]) return;
       animating.current = true;
-      const el = topRef.current;
-      if (el) {
-        const w = window.innerWidth;
-        const h = window.innerHeight;
-        const to =
-          dir === "like"
-            ? `translate(${w * 1.4}px, 0) rotate(22deg)`
-            : dir === "reject"
-              ? `translate(${-w * 1.4}px, 0) rotate(-22deg)`
-              : `translate(0, ${-h * 1.3}px)`;
-        el.style.transition = `transform ${FLING_MS}ms ease-out`;
-        el.style.transform = to;
-      }
+      const w = typeof window !== "undefined" ? window.innerWidth : 800;
+      const h = typeof window !== "undefined" ? window.innerHeight : 800;
       window.navigator?.vibrate?.(40);
-      window.setTimeout(() => commit(dir), FLING_MS);
+
+      if (dir === "maybe") {
+        animate(x, 0, FLING);
+        animate(y, -h * 1.3, { ...FLING, onComplete: () => commit(dir) });
+      } else {
+        animate(y, 0, FLING);
+        animate(x, dir === "like" ? w * 1.4 : -w * 1.4, {
+          ...FLING,
+          onComplete: () => commit(dir),
+        });
+      }
     },
-    [cars, index, commit]
+    [cars, index, commit, x, y]
   );
 
   const undo = useCallback(() => {
@@ -109,66 +97,27 @@ export default function SwipeDeck({ cars }: { cars: Car[] }) {
     const last = history[history.length - 1];
     setHistory((h) => h.slice(0, -1));
     setIndex(last.index);
-    persistVerdict(cars[last.index].finnId, last.prevVerdict);
-    requestAnimationFrame(resetTopTransform);
-  }, [history, cars, resetTopTransform]);
+    setVerdict(cars[last.index].finnId, last.prevVerdict);
+  }, [history, cars]);
 
-  // --- pointer drag on the top card ---------------------------------------
+  const onDragEnd = useCallback(
+    (_: unknown, info: PanInfo) => {
+      const { offset, velocity } = info;
+      const upDominant =
+        (offset.y < -SWIPE_UP || velocity.y < -VELOCITY) &&
+        Math.abs(offset.y) > Math.abs(offset.x);
 
-  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (animating.current) return;
-    dragging.current = true;
-    moved.current = false;
-    start.current = { x: e.clientX, y: e.clientY };
-    e.currentTarget.setPointerCapture(e.pointerId);
-    e.currentTarget.style.transition = "";
-    document.body.classList.add("swipe-locked");
-  };
-
-  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragging.current) return;
-    const dx = e.clientX - start.current.x;
-    const dy = e.clientY - start.current.y;
-    if (Math.abs(dx) > TAP_SLOP || Math.abs(dy) > TAP_SLOP) moved.current = true;
-    const rot = Math.max(-15, Math.min(15, dx / 20));
-    const el = topRef.current;
-    if (el) el.style.transform = `translate(${dx}px, ${dy}px) rotate(${rot}deg)`;
-    setDrag({ dx, dy });
-  };
-
-  const endDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragging.current) return;
-    dragging.current = false;
-    document.body.classList.remove("swipe-locked");
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {
-      /* pointer already released */
-    }
-
-    const dx = e.clientX - start.current.x;
-    const dy = e.clientY - start.current.y;
-
-    // A tap (no real movement) opens the detail page.
-    if (!moved.current) {
-      if (top) router.push(`/car/${top.finnId}`);
-      return;
-    }
-
-    const upDominant = dy < -SWIPE_UP && Math.abs(dy) > Math.abs(dx);
-    if (upDominant) fling("maybe");
-    else if (dx > SWIPE_X) fling("like");
-    else if (dx < -SWIPE_X) fling("reject");
-    else {
-      // snap back
-      const el = topRef.current;
-      if (el) {
-        el.style.transition = "transform 0.25s ease-out";
-        el.style.transform = "translate(0,0) rotate(0deg)";
+      if (upDominant) fling("maybe");
+      else if (offset.x > SWIPE_X || velocity.x > VELOCITY) fling("like");
+      else if (offset.x < -SWIPE_X || velocity.x < -VELOCITY) fling("reject");
+      else {
+        // snap back
+        animate(x, 0, { type: "spring", stiffness: 400, damping: 32 });
+        animate(y, 0, { type: "spring", stiffness: 400, damping: 32 });
       }
-      setDrag({ dx: 0, dy: 0 });
-    }
-  };
+    },
+    [fling, x, y]
+  );
 
   // keyboard shortcuts (handy on desktop)
   useEffect(() => {
@@ -181,11 +130,6 @@ export default function SwipeDeck({ cars }: { cars: Car[] }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [fling, undo]);
-
-  // --- overlay badge opacities --------------------------------------------
-  const likeOp = drag.dx > 0 ? Math.min(1, drag.dx / SWIPE_X) : 0;
-  const rejectOp = drag.dx < 0 ? Math.min(1, -drag.dx / SWIPE_X) : 0;
-  const maybeOp = drag.dy < 0 ? Math.min(1, -drag.dy / SWIPE_UP) : 0;
 
   if (done) {
     return (
@@ -215,12 +159,11 @@ export default function SwipeDeck({ cars }: { cars: Car[] }) {
     );
   }
 
-  // render up to 3 stacked cards (top + two behind for depth)
+  // up to 3 stacked cards (top + two behind for depth)
   const stack = cars.slice(index, index + 3);
 
   return (
     <div className="flex h-full flex-col">
-      {/* top bar */}
       <header className="flex items-center justify-between px-5 pb-2 pt-3">
         <span className="text-sm font-medium text-neutral-400">FINN Bilswipe</span>
         <span className="text-sm text-neutral-500">
@@ -231,59 +174,65 @@ export default function SwipeDeck({ cars }: { cars: Car[] }) {
         </a>
       </header>
 
-      {/* card area */}
       <div className="relative mx-auto w-full max-w-md flex-1 px-4">
         {stack
-          .map((car, i) => ({ car, depth: i }))
+          .map((car, depth) => ({ car, depth }))
           .reverse()
           .map(({ car, depth }) => {
             const isTop = depth === 0;
+
+            if (!isTop) {
+              return (
+                <div
+                  key={car.finnId}
+                  className="absolute inset-x-4 bottom-2 top-2"
+                  style={{
+                    zIndex: 10 - depth,
+                    transform: `translateY(${depth * 12}px) scale(${1 - depth * 0.04})`,
+                    filter: "brightness(0.7)",
+                  }}
+                >
+                  <CarSwipeCard car={car} />
+                </div>
+              );
+            }
+
             return (
-              <div
+              <motion.div
                 key={car.finnId}
-                ref={isTop ? topRef : undefined}
-                onPointerDown={isTop ? onPointerDown : undefined}
-                onPointerMove={isTop ? onPointerMove : undefined}
-                onPointerUp={isTop ? endDrag : undefined}
-                onPointerCancel={isTop ? endDrag : undefined}
                 className="absolute inset-x-4 bottom-2 top-2"
-                style={{
-                  zIndex: 10 - depth,
-                  cursor: isTop ? "grab" : "default",
-                  touchAction: "none",
-                  ...(isTop
-                    ? {}
-                    : {
-                        transform: `translateY(${depth * 12}px) scale(${1 - depth * 0.04})`,
-                        filter: "brightness(0.7)",
-                      }),
+                style={{ x, y, rotate, zIndex: 10, touchAction: "none", cursor: "grab" }}
+                drag
+                dragSnapToOrigin={false}
+                dragElastic={0.6}
+                onDragEnd={onDragEnd}
+                onTap={() => {
+                  // framer suppresses onTap after a real drag, so a tap here
+                  // means the card barely moved → open the detail page.
+                  if (!animating.current) router.push(`/car/${car.finnId}`);
                 }}
+                whileTap={{ cursor: "grabbing" }}
               >
-                {isTop && (
-                  <>
-                    <Badge color="#22c55e" rotate={-12} className="left-5 top-6" opacity={likeOp}>
-                      LIK
-                    </Badge>
-                    <Badge color="#ef4444" rotate={12} className="right-5 top-6" opacity={rejectOp}>
-                      NEI
-                    </Badge>
-                    <Badge
-                      color="#f59e0b"
-                      rotate={0}
-                      className="left-1/2 top-10 -translate-x-1/2"
-                      opacity={maybeOp}
-                    >
-                      KANSKJE
-                    </Badge>
-                  </>
-                )}
+                <Badge motionOpacity={likeOpacity} color="#22c55e" rotate={-12} className="left-5 top-6">
+                  LIK
+                </Badge>
+                <Badge motionOpacity={rejectOpacity} color="#ef4444" rotate={12} className="right-5 top-6">
+                  NEI
+                </Badge>
+                <Badge
+                  motionOpacity={maybeOpacity}
+                  color="#f59e0b"
+                  rotate={0}
+                  className="left-1/2 top-10 -translate-x-1/2"
+                >
+                  KANSKJE
+                </Badge>
                 <CarSwipeCard car={car} />
-              </div>
+              </motion.div>
             );
           })}
       </div>
 
-      {/* action buttons */}
       <div className="flex items-center justify-center gap-6 px-6 pb-7 pt-3">
         <ActionButton label="Avvis" onClick={() => fling("reject")} color="#ef4444">
           ✕
@@ -306,22 +255,22 @@ function Badge({
   children,
   color,
   rotate,
-  opacity,
+  motionOpacity,
   className = "",
 }: {
   children: React.ReactNode;
   color: string;
   rotate: number;
-  opacity: number;
+  motionOpacity: ReturnType<typeof useTransform<number, number>>;
   className?: string;
 }) {
   return (
-    <div
+    <motion.div
       className={`pointer-events-none absolute z-20 rounded-lg border-4 px-3 py-1 text-2xl font-extrabold tracking-wider ${className}`}
-      style={{ color, borderColor: color, opacity, transform: `rotate(${rotate}deg)` }}
+      style={{ color, borderColor: color, opacity: motionOpacity, rotate }}
     >
       {children}
-    </div>
+    </motion.div>
   );
 }
 
