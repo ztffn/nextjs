@@ -1,0 +1,47 @@
+# FINN ad urls — one per line. Lines starting with # are ignored.
+# Source: https://www.finn.no/sharedfavoritelist/m3EYPzkjBqj6
+# Both short and full forms work — they are normalized on import.
+# Run: pnpm import:finn
+https://www.finn.no/453181638
+https://www.finn.no/462247469
+https://www.finn.no/464223761
+https://www.finn.no/464517941
+https://www.finn.no/465534973
+https://www.finn.no/464571066
+https://www.finn.no/323475567
+https://www.finn.no/361423681
+https://www.finn.no/437980617
+https://www.finn.no/451797265
+https://www.finn.no/454111518
+https://www.finn.no/456482039
+https://www.finn.no/459274479
+https://www.finn.no/460642008
+https://www.finn.no/462721730
+https://www.finn.no/463359696
+https://www.finn.no/462839004
+https://www.finn.no/463902293
+https://www.finn.no/462034336
+https://www.finn.no/464866273
+https://www.finn.no/464957421
+https://www.finn.no/465188223
+https://www.finn.no/465234691
+https://www.finn.no/465642682
+https://www.finn.no/465835865
+https://www.finn.no/465961761
+https://www.finn.no/463189762
+https://www.finn.no/464679077
+https://www.finn.no/452993099
+https://www.finn.no/463599405
+https://www.finn.no/465488244
+https://www.finn.no/457857030
+https://www.finn.no/463900603
+https://www.finn.no/465601798
+https://www.finn.no/465101973
+https://www.finn.no/449373265
+https://www.finn.no/465824459
+https://www.finn.no/465836194
+https://www.finn.no/465908637
+https://www.finn.no/465927331
+https://www.finn.no/466071657
+https://www.finn.no/466130065
+https://www.finn.no/461764466

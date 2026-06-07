@@ -1,30 +1,72 @@
-This is a [Next.js](https://nextjs.org/) project bootstrapped with [`create-next-app`](https://github.com/vercel/next.js/tree/canary/packages/create-next-app).
+# FINN Bilswipe
 
-## Getting Started
+A mobile-first mini web app for reviewing saved [FINN](https://www.finn.no) used-car ads
+in a Tinder-style swipe interface. Import a list of FINN ad URLs, scrape each car's
+metadata and full gallery, and swipe through them — like, reject, or shortlist.
 
-First, run the development server:
+No Supabase. No auth. No database. **JSON-only persistence** (`data/cars.json`).
+
+## Stack
+
+Next.js (App Router) · React · TypeScript · Tailwind · Framer Motion · Cheerio · Zod ·
+Playwright (optional render path for the importer).
+
+## Getting started
 
 ```bash
-npm run dev
-# or
-yarn dev
+pnpm install
+pnpm dev          # http://localhost:3000  → redirects to /swipe
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Routes
 
-You can start editing the page by modifying `pages/index.js`. The page auto-updates as you edit the file.
+| Route            | Description                                      |
+| ---------------- | ------------------------------------------------ |
+| `/`              | Redirects to `/swipe`                            |
+| `/swipe`         | Tinder-style swipe deck                          |
+| `/car/[finnId]`  | Detailed car profile (gallery, specs, notes)     |
+| `/list`          | All cars grouped by verdict                      |
 
-## Learn More
+### Interactions
 
-To learn more about Next.js, take a look at the following resources:
+- **Swipe right / ♥** → Like
+- **Swipe left / ✕** → Reject
+- **Swipe up / ☆** → Maybe (shortlist)
+- **Tap a card** → open the detailed profile
+- **↩ / `z`** → Undo the last swipe
+- Arrow keys also drive the deck on desktop.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Verdicts and notes are persisted to `data/cars.json` via
+`POST /api/cars/[finnId]/verdict` and `POST /api/cars/[finnId]/notes`.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js/) - your feedback and contributions are welcome!
+## Importing FINN ads
 
-## Deploy on Vercel
+1. Put one FINN ad URL per line in `data/finn-urls.txt` (short `…/466076292` or full
+   `…/mobility/item/466076292` forms both work).
+2. Run the importer:
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/import?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+   ```bash
+   pnpm import:finn
+   ```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/deployment) for more details.
+The importer fetches each public ad page, extracts metadata + **every gallery image**,
+validates required fields, and merges into `data/cars.json` — **preserving existing
+verdicts and notes**. It fails loudly if an ad ends up with zero images.
+
+- FINN ad pages embed the full gallery and spec sheet in their server-rendered HTML, so
+  a plain HTTP fetch is used by default. Set `IMPORT_RENDER=1 pnpm import:finn` to render
+  with Playwright instead.
+- `data/finn-list.json` (captured from a shared favourites list) is used as a fallback so
+  a car still imports with its core facts + cover image if its detail page can't be fetched.
+
+## Data model
+
+`data/cars.json` is the single source of truth — see `lib/types.ts` for the full Zod
+schema. Verdicts are `"unseen" | "liked" | "rejected" | "maybe"`.
+
+## Credits
+
+The swipe-deck drag physics are adapted from
+[`almond-bongbong/react-swipe-deck`](https://github.com/almond-bongbong/react-swipe-deck)
+(MIT) — re-implemented as a Next.js client component in `components/SwipeDeck.tsx` and
+extended with an up-swipe (Maybe), undo, tap-to-open, and verdict persistence.
